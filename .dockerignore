@@ -1,0 +1,7 @@
+.*
+docu/
+*.md
+!README.md
+!CHANGELOG.md
+ZZ_*
+products.json

@@ -1,0 +1,363 @@
+openapi: 3.0.3
+info:
+  title: Argos API
+  version: "1.0"
+  description: |
+    Argos tracks Galaxus prices of the products in its catalog and stores them as time series.
+
+    Every route except `/healthz` is limited to 60 requests per minute and client IP; above that the answer is
+    `429 Too many requests`.
+
+    `{id}` in the product routes is the row id of the product in the catalog, not the Galaxus product id.
+servers:
+  - url: http://localhost:54321
+    description: local run
+tags:
+  - name: products
+  - name: scraping
+  - name: service
+  - name: docs
+
+paths:
+  /api/v1/products:
+    post:
+      tags: [products]
+      summary: Add a product to the catalog
+      description: |
+        The product is stored with state `new`. The next run of the new-products job fetches its price, creates its
+        Grafana alert rules and sets the state to `known`. Unknown fields are rejected; `active` and `state` are
+        accepted but ignored. Body limit 1 MB.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProductInput"
+      responses:
+        "201":
+          description: Product created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Message"
+              example:
+                message: product created
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/ServerError"
+
+  /api/v1/products/{id}/active:
+    patch:
+      tags: [products]
+      summary: Enable or disable a product
+      description: Only active products are included in the price fetch.
+      parameters:
+        - $ref: "#/components/parameters/ProductRowId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [active]
+              additionalProperties: false
+              properties:
+                active:
+                  type: boolean
+            example:
+              active: false
+      responses:
+        "200":
+          description: Product updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                  id:
+                    type: integer
+                  active:
+                    type: boolean
+              example:
+                message: product updated
+                id: 3
+                active: false
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/ServerError"
+
+  /api/v1/products/{id}/alert:
+    post:
+      tags: [products]
+      summary: Create the Grafana alert rules of a product
+      description: Creates the price alert rules again, for example after they were deleted in Grafana.
+      parameters:
+        - $ref: "#/components/parameters/ProductRowId"
+      responses:
+        "201":
+          description: Alert rules created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                  product:
+                    type: string
+                    description: Product name
+              example:
+                message: alert created
+                product: Varta_AA
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          description: No product with this id
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: product not found
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/ServerError"
+
+  /api/v1/scrape:
+    get:
+      tags: [scraping]
+      summary: Start a price fetch for all active products
+      description: |
+        Starts the same job as the scheduled price fetch, in the background. It sends requests to Galaxus and writes
+        prices. The result is shown by `/api/v1/scrape/status`.
+      responses:
+        "202":
+          description: Job started
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Message"
+              example:
+                message: scraping job started
+        "409":
+          description: A manually started job is still running
+          content:
+            text/plain:
+              schema:
+                type: string
+              example: '{"error":"scraping already running"}'
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /api/v1/scrape/status:
+    get:
+      tags: [scraping]
+      summary: State of the manually started price fetch
+      responses:
+        "200":
+          description: Current state
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  running:
+                    type: boolean
+                  lastRunTime:
+                    type: string
+                    format: date-time
+                    description: End of the last manual run; `0001-01-01T00:00:00Z` before the first one
+                  lastError:
+                    type: string
+                    description: Present only when the last manual run failed
+              example:
+                running: false
+                lastRunTime: "2026-12-15T21:00:06Z"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /api/v1/joke:
+    get:
+      tags: [service]
+      summary: A random joke
+      description: Fetched from icanhazdadjoke.com.
+      responses:
+        "200":
+          $ref: "#/components/responses/Joke"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/JokeError"
+
+  /api/v1/jokes:
+    get:
+      tags: [service]
+      summary: A random joke (same as /api/v1/joke)
+      responses:
+        "200":
+          $ref: "#/components/responses/Joke"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/JokeError"
+
+  /healthz:
+    get:
+      tags: [service]
+      summary: Liveness and readiness check
+      description: Not rate limited.
+      responses:
+        "200":
+          description: Service is up
+          content:
+            text/plain:
+              schema:
+                type: string
+              example: ok
+
+  /:
+    get:
+      tags: [service]
+      summary: Start page
+      responses:
+        "200":
+          description: A cow with a greeting
+          content:
+            text/plain:
+              schema:
+                type: string
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /api/docs:
+    get:
+      tags: [docs]
+      summary: This documentation (Swagger UI)
+      responses:
+        "200":
+          description: HTML page
+          content:
+            text/html:
+              schema:
+                type: string
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /api/openapi.yml:
+    get:
+      tags: [docs]
+      summary: This specification
+      responses:
+        "200":
+          description: OpenAPI document
+          content:
+            application/yaml:
+              schema:
+                type: string
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+components:
+  parameters:
+    ProductRowId:
+      name: id
+      in: path
+      required: true
+      description: Row id of the product in the catalog (not the Galaxus product id)
+      schema:
+        type: integer
+        minimum: 1
+
+  schemas:
+    ProductInput:
+      type: object
+      required: [productId, shop, name, category, subcategory]
+      properties:
+        productId:
+          type: integer
+          description: Galaxus product id (the number at the end of the product URL)
+        shop:
+          type: string
+          example: galaxus
+        name:
+          type: string
+          description: Name used in the price series and in the alert rules
+        category:
+          type: string
+        subcategory:
+          type: string
+        alert_quantity:
+          type: integer
+          description: Volume discount tier the alert rules watch; 1 is the base price
+          default: 1
+        active:
+          type: boolean
+          description: Ignored
+        state:
+          type: string
+          description: Ignored; new products always start as `new`
+      example:
+        productId: 5829175
+        shop: galaxus
+        name: Varta_AA
+        category: household
+        subcategory: batteries
+        alert_quantity: 3
+    Message:
+      type: object
+      properties:
+        message:
+          type: string
+    Error:
+      type: object
+      properties:
+        error:
+          type: string
+
+  responses:
+    BadRequest:
+      description: Invalid id or invalid JSON
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: invalid JSON payload
+    ServerError:
+      description: Database or Grafana error; details are in the service log
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    TooManyRequests:
+      description: More than 60 requests in one minute from this IP
+      content:
+        text/plain:
+          schema:
+            type: string
+          example: Too many requests
+    Joke:
+      description: A joke
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              joke:
+                type: string
+    JokeError:
+      description: The joke service did not answer
+      content:
+        text/plain:
+          schema:
+            type: string
+          example: '{"error":"failed to fetch joke"}'

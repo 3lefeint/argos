@@ -1,0 +1,55 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: argos
+spec:
+  # The cron jobs run inside the process, so there is exactly one instance.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: argos
+  template:
+    metadata:
+      labels:
+        app: argos
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: argos
+          image: ghcr.io/3lefeint/argos
+          ports:
+            - name: http
+              containerPort: 54321
+          # Settings from the ConfigMap argos-config, credentials from the Secret argos-secrets (see deploy/README.md).
+          envFrom:
+            - configMapRef:
+                name: argos-config
+            - secretRef:
+                name: argos-secrets
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 10
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
