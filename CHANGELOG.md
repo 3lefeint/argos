@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `SECURITY.md`: how to report a vulnerability.
+
+### Changed
+
+- The image on ghcr is public; the deployment needs no pull secret.
+
 ## [1.0.0] - 2026-12-15
 
 First release of Argos.

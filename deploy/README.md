@@ -31,18 +31,9 @@ patches:
       - op: replace
         path: /spec/rules/0/host
         value: argos.example.com
-  - target: {kind: Deployment, name: argos}
-    patch: |-
-      - op: add
-        path: /spec/template/spec/imagePullSecrets
-        value: [{name: ghcr}]
 ```
 
-The pull secret is needed while the package on ghcr is private:
-
-```
-kubectl -n argos create secret docker-registry ghcr --docker-server=ghcr.io --docker-username=<user> --docker-password=<token>
-```
+The image `ghcr.io/3lefeint/argos` is public and is pulled without credentials.
 
 Apply with `kubectl apply -k <overlay dir>`, then check `kubectl -n argos rollout status deploy/argos` and
 `https://<host>/healthz`.
